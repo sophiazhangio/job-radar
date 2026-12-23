@@ -48,7 +48,8 @@ const oneOff = profileName !== (local.profile ?? "software");
 const OUT = oneOff ? `out/${profileName}` : "out";
 const CACHE = oneOff ? `.cache/seen-${profileName}.json` : ".cache/seen.json";
 const companiesFile = resolve(ROOT, cfg.companies ?? `profiles/${profileName}/companies.json`);
-const resumePath = resolve(ROOT, opt("resume") ?? cfg.resume);
+// for `applied`, --resume is the version label for the sheet, not a file
+const resumePath = resolve(ROOT, (cmd === "applied" ? undefined : opt("resume")) ?? cfg.resume);
 
 async function loadResume(): Promise<Resume> {
   if (!existsSync(resumePath)) {

@@ -30,16 +30,34 @@ async function slot(host: string): Promise<() => void> {
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+// Servers that keep refusing us: one that asks to wait over a minute (a block that can last hours), or one still saying
+// "too many requests" after every retry. Skipped for the rest of the run instead of waiting on each posting.
+const MAX_WAIT_S = 60;
+const RETRIES = 3;
+const blocked = new Map<string, string>();
+// Workday employers each have their own host but share one rate limit per data center (wd1, wd5, …).
+const limitGroup = (host: string) => host.replace(/^[\w-]+\.(wd\d+\.myworkdayjobs\.com)$/i, "$1");
+
 async function request(url: string, init: RequestInit = {}): Promise<any> {
-  const host = new URL(url).host;
+  const host = new URL(url).host, group = limitGroup(host);
   for (let attempt = 0; ; attempt++) {
+    if (blocked.has(group)) throw new Error(blocked.get(group));
     const release = await slot(host);
     let r: Response;
     try { r = await fetch(url, { ...init, headers: { ...UA, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(20000) }); }
     finally { release(); }
-    if ((r.status === 429 || r.status === 503) && attempt < 4) {
+    if (r.status === 429 || r.status === 503) {
       const after = parseInt(r.headers.get("retry-after") ?? "", 10);
-      await sleep(Number.isFinite(after) ? Math.min(after, 60) * 1000 : 2000 * 2 ** attempt);
+      if (Number.isFinite(after) && after > MAX_WAIT_S) {
+        const wait = after >= 3600 ? `${Math.round(after / 3600)} h` : `${Math.round(after / 60)} min`;
+        blocked.set(group, `${group} is rate-limiting this computer (${r.status}, asks to wait ${wait}); skipped for this run`);
+        throw new Error(blocked.get(group));
+      }
+      if (attempt >= RETRIES) {
+        blocked.set(group, `${group} kept refusing requests (${r.status}, too many requests); skipped for the rest of this run`);
+        throw new Error(blocked.get(group));
+      }
+      await sleep(Number.isFinite(after) ? after * 1000 : 2000 * 2 ** attempt);
       continue;
     }
     if (!r.ok) throw new Error(`${r.status} ${url}`);
@@ -276,6 +294,7 @@ async function oracle(company: string, token: string, o: FetchOpts): Promise<Job
 // Hardware, Product, Quant), plus optional ";days=N" for how far back to look (default 30).
 // Each posting's text comes from its own job board when job-radar knows it, else from the page.
 const SIMPLIFY = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json";
+const SIMPLIFY_BUDGET_MS = 60_000;
 async function simplify(_company: string, token: string, o: FetchOpts): Promise<Job[]> {
   const [catPart, ...opts] = token.split(";");
   const cats = new Set(catPart.split(",").map(c => c.trim().toLowerCase()).filter(Boolean));
@@ -290,10 +309,19 @@ async function simplify(_company: string, token: string, o: FetchOpts): Promise<
     if (!boards.has(key)) boards.set(key, load().catch(() => []));
     return boards.get(key)!;
   };
+  // Opening each posting only adds its full text, so stop opening them after a minute (slow or rate-limiting
+  // employer sites); the rest keep the list's own title, location and date.
+  const deadline = Date.now() + SIMPLIFY_BUDGET_MS;
   const jobs = await mapLimit(picked, 6, async x => {
     const loc = (x.locations ?? []).join("; ");
-    let d: Job | null = null;
-    try { d = await postingAt(x.url, board); } catch { /* closed or unreadable: keep the list's own details */ }
+    let d: Job | null | undefined = null;
+    const left = deadline - Date.now();
+    if (left > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try { d = await Promise.race([postingAt(x.url, board), new Promise<null>(r => { timer = setTimeout(() => r(null), left); })]); }
+      catch { d = null; /* closed or unreadable: keep the list's own details */ }
+      finally { clearTimeout(timer); }
+    }
     if (d === undefined) return null; // the board no longer lists it: closed
     const note = "New grad role."; // the list only has entry-level roles; plain words so it adds no "missing keyword"
     return {
@@ -369,6 +397,8 @@ export async function fetchAll(list: [string, string, string][], onError: (msg: 
     }
   };
   await Promise.all(Array.from({ length: 8 }, worker));
+  // Postings whose details failed are dropped quietly, so name any host that blocked us.
+  for (const msg of blocked.values()) onError(msg);
   // The same posting can come from a company's board and from a shared list; keep the first.
   const seen = new Set<string>();
   // The same posting can come from a company's board and from the new-grad list: match by id and by link.

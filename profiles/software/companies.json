@@ -130,6 +130,8 @@
     ["Ollama","ashby","ollama"],
     ["Suno","ashby","suno"],
     ["Airbyte","ashby","airbyte"],
+    ["Relativity Space","greenhouse","relativity"],
+    ["Abnormal Security","greenhouse","abnormalsecurity"],
     ["Tebra","greenhouse","tebra"],
     ["Typeform","greenhouse","typeform"],
     ["GrafanaLabs","greenhouse","grafanalabs"],
@@ -155,7 +157,6 @@
     ["ChowNow","lever","chownow"],
     ["Metabase","lever","metabase"],
     ["Ottimate","workable","ottimate"],
-    ["Raydar","workable","raydar"],
     ["New-grad list (SimplifyJobs)","simplify","Software,AI/ML/Data;days=30"]
   ]
 }
