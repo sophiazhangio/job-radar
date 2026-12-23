@@ -40,14 +40,27 @@ export type Config = {
   minYears?: number; // mid/senior: postings asking fewer years than this score lower // drop postings first posted more than this many days ago (postings with no date are kept)
 };
 
+// Plain-text rules match from the start of a word, so "itar" doesn't hit "military". The rest of the word is free
+// ("recruit" hits "recruiter"); a trailing space means the word ends there ("swe " hits "SWE", not "Swedish").
+const wordRes = new Map<string, RegExp>();
+export function hasWord(text: string, w: string): boolean {
+  let re = wordRes.get(w);
+  if (!re) {
+    const body = w.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    re = new RegExp(`(?<![a-z0-9])${body}${/\s$/.test(w) ? "(?![a-z0-9])" : ""}`, "i");
+    wordRes.set(w, re);
+  }
+  return re.test(text);
+}
+
 const anyRe = (list: string[] | undefined, s: string) => (list ?? []).some(p => new RegExp(p, "i").test(s));
 
 // Whether a title passes the include/exclude title rules (used before fetching details from searched boards too).
 export function titleAllowed(title: string, cfg: Config): string | undefined {
   const t = title.toLowerCase();
   const hasInclude = (cfg.includeTitle?.length ?? 0) + (cfg.includeTitleRe?.length ?? 0) > 0;
-  if (hasInclude && !(cfg.includeTitle ?? []).some(w => t.includes(w)) && !anyRe(cfg.includeTitleRe, t)) return "not an engineering title";
-  const bad = (cfg.excludeTitle ?? []).find(w => t.includes(w)) ?? (cfg.excludeTitleRe ?? []).find(p => new RegExp(p, "i").test(t));
+  if (hasInclude && !(cfg.includeTitle ?? []).some(w => hasWord(t, w)) && !anyRe(cfg.includeTitleRe, t)) return "not an engineering title";
+  const bad = (cfg.excludeTitle ?? []).find(w => hasWord(t, w)) ?? (cfg.excludeTitleRe ?? []).find(p => new RegExp(p, "i").test(t));
   if (bad) return `title has "${bad.trim()}"`;
   return undefined;
 }
@@ -82,7 +95,18 @@ export type Result = {
   tracked?: { status: string; applied: string }; // from the online tracker export
 };
 
-export const NON_US = /\beu\b|europe|uk&i|canada|toronto|vancouver|montreal|london|\buk\b|united kingdom|ireland|dublin|germany|berlin|munich|france|paris|india|bangalore|bengaluru|hyderabad|singapore|japan|tokyo|australia|sydney|brazil|mexico|poland|warsaw|netherlands|amsterdam|spain|madrid|israel|tel aviv|emea|apac|latam|korea|seoul|philippines|argentina|colombia/i;
+// Every country name except the ones that are also US places (Georgia, Jersey, Lebanon...), plus regions and big cities.
+const US_PLACES = new Set(["US", "UM", "PR", "GU", "VI", "AS", "MP", "WS", "GE", "JE", "LB", "MX"]);
+const COUNTRIES = (() => {
+  const names = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+  const out: string[] = [];
+  for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+    const code = String.fromCharCode(a, b), name = US_PLACES.has(code) ? undefined : names.of(code);
+    if (name && /^[\p{L} ’'-]+$/u.test(name)) out.push(name);
+  }
+  return out.join("|");
+})();
+export const NON_US = new RegExp(String.raw`(?<![\p{L}])(?:${COUNTRIES})(?![\p{L}])|\beu\b|europe|uk&i|canada|toronto|vancouver|montreal|london|\buk\b|united kingdom|ireland|dublin|germany|berlin|munich|france|paris|india|bangalore|bengaluru|hyderabad|singapore|japan|tokyo|australia|sydney|brazil|(?<!new )mexico|poland|warsaw|netherlands|amsterdam|spain|madrid|israel|tel aviv|emea|apac|latam|korea|seoul|philippines|argentina|colombia|costa rica|chile|peru|dubai|abu dhabi|\buae\b|united arab emirates|riyadh|saudi|qatar|\bmena\b|middle east|turkey|istanbul|egypt|cairo|nigeria|lagos|kenya|nairobi|south africa|sweden|stockholm|norway|oslo|denmark|copenhagen|finland|helsinki|switzerland|zurich|austria|vienna|belgium|brussels|portugal|lisbon|italy|milan|romania|bucharest|czech|prague|hungary|budapest|greece|serbia|belgrade|ukraine|estonia|lithuania|china|beijing|shanghai|shenzhen|hong kong|taiwan|taipei|vietnam|thailand|bangkok|indonesia|jakarta|malaysia|kuala lumpur|new zealand|auckland|melbourne|pakistan|bangladesh|sri lanka|mumbai|delhi|pune|chennai|gurgaon|gurugram|noida|\bmx\b|guadalajara|\bqc\b|montréal|quebec|calgary|alberta|ottawa|british columbia|são paulo|sao paulo|bogotá|bogota|buenos aires|paraguay|lebanon|beirut|baku|remote, (?:kr|jp|ph|de|fr|gb|pl|es|pt|br)\b`, "iu");
 export const US = /\bus\b|\busa\b|u\.s\.|united states|north america|americas|anywhere/i;
 
 const STATES: Record<string, string> = {
@@ -119,8 +143,12 @@ export function whereFits(job: Job, cfg: Config): string {
   if (cfg.locations.cities.some(c => loc.includes(c)) || inStates(job.location, cfg.locations.states)) return cfg.locations.label || "Local";
   if (cfg.locations.remoteUS && job.remote) {
     const parts = job.location.split(/;|\|/).map(p => p.trim()).filter(Boolean);
-    const usPart = parts.some(p => !NON_US.test(p) || US.test(p));
-    if (!parts.length || usPart) return "Remote US";
+    // "Toronto; Remote (US)": the parts that say where remote is decide. A bare "Remote" says nothing, so use the others.
+    const remoteParts = parts.filter(p => /remote/i.test(p) && p.replace(/remote|[^a-z]/gi, ""));
+    const others = parts.filter(p => p.replace(/remote|[^a-z]/gi, ""));
+    const decide = remoteParts.length ? remoteParts : others;
+    const usPart = decide.some(p => !NON_US.test(p) || US.test(p));
+    if (!decide.length || usPart) return "Remote US";
   }
   return "";
 }
@@ -224,7 +252,9 @@ export function score(job: Job, resume: Resume, cfg: Config, opts: { keepAll?: b
   dropped = titleAllowed(job.title, cfg);
   const maxLevel = cfg.maxTitleLevel ?? 1;
   if (!dropped && aboveLevel(maxLevel).test(job.title) && !/2026|2027|2025/.test(job.title)) dropped = maxLevel <= 1 ? "title is level II or above" : `title is above level ${maxLevel}`;
-  const badText = cfg.excludeText.find(w => low.includes(w));
+  // Equal-opportunity boilerplate defines "veteran" by the Department of Defense; that says nothing about the job.
+  const own = low.split(/\n|(?<=[.!?])\s+/).filter(x => !/veteran|campaign badge/.test(x)).join("\n");
+  const badText = cfg.excludeText.find(w => hasWord(own, w));
   if (!dropped && badText) dropped = `mentions "${badText.trim()}"`;
 
   let where = whereFits(job, cfg);
@@ -273,6 +303,9 @@ export function score(job: Job, resume: Resume, cfg: Config, opts: { keepAll?: b
 
   const missingRequired = required.filter(s => !has.has(s));
   const missingNice = nice.filter(s => !has.has(s));
+  // Titles that don't name this career ("Thermal Engineer") need enough of its skills in the posting to count.
+  const field = PROFILE.fieldTitle;
+  if (!dropped && field && !new RegExp(field, "i").test(job.title) && jd.size < 3) dropped = `not clearly a ${PROFILE.name} role (${jd.size} known skills in the posting)`;
   const langGap = (PROFILE.gapPenalty ?? []).filter(s => missingRequired.includes(s));
   if (langGap.length) flags.push(L(`要求里有你没写过的语言：${langGap.join(", ")}`, `Requires languages not on your resume: ${langGap.join(", ")}`));
   const resumeScore = clamp(75 * reqCov + 25 * niceCov - Math.min(30, langGap.length * 10));
@@ -306,6 +339,10 @@ export function score(job: Job, resume: Resume, cfg: Config, opts: { keepAll?: b
       if (!dropped && !opts.loose) dropped = `reads senior ("${senior[0].trim()}"; use --loose to include)`;
     } else if (requireLevel && !dropped && !opts.loose) dropped = "level unclear (use --loose to include)";
   }
+
+  // Too few skills to compare: the resume score is mostly a guess, so it can't rank as Strong.
+  if (!required.length) cap = Math.min(cap, 59);
+  else if (required.length <= 2) cap = Math.min(cap, 69);
 
   const gradYear = cfg.graduation ? parseInt(cfg.graduation.slice(0, 4), 10) : Infinity;
   const gradYears = [...low.matchAll(/graduat[^.\n]{0,80}/g)].flatMap(m => [...m[0].matchAll(/20(2\d)/g)].map(y => 2000 + parseInt(y[1], 10)));

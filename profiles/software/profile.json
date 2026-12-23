@@ -98,6 +98,7 @@
     "partial": ["LLMs", "AI agents", "RAG / embeddings"]
   },
   "searchTerms": ["software engineer", "software developer"],
+  "fieldTitle": "software|developer|programmer|\\bswe\\b|full.?stack|front.?end|back.?end|\\bweb\\b|\\bui\\b|\\bai\\b|\\bapi\\b|platform engineer|product engineer|data engineer|forward.deployed|founding engineer",
   "defaults": {
     "maxAgeDays": 30,
     "maxYears": 2,
@@ -113,7 +114,8 @@
       "head of",
       "vp",
       "architect",
-      "intern",
+      "intern ",
+      "internship",
       "co-op",
       "embedded",
       "firmware",
@@ -127,6 +129,7 @@
       "electrical",
       "recruit",
       "sales",
+      "presales",
       "account executive",
       "designer",
       "marketing",
@@ -139,6 +142,7 @@
       "ml engineer",
       "data scientist",
       "security engineer",
+      "cybersecurity",
       "sre",
       "site reliability",
       "infrastructure",
@@ -156,8 +160,8 @@
       "customer success",
       "evangelist",
       "fire protection", "controls engineer", "field service", "power generation", "substation", "data center", "legal engineer", "people partner", "facilities", "construction", "civil engineer", "structural", "manufacturing", "process engineer"],
-    "excludeText": ["security clearance", "ts/sci", "secret clearance", "itar", "department of defense", "dod ", "defense"],
-    "includeTitle": ["engineer", "developer", "swe"],
+    "excludeText": ["security clearance", "ts/sci", "secret clearance", "itar ", "department of defense", "dod ", "defense"],
+    "includeTitle": ["engineer", "developer", "swe "],
     "requireLevel": true,
     "maxTitleLevel": 1
   }

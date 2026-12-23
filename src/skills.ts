@@ -26,6 +26,7 @@ export type Profile = {
   // Up to 20 fit points: 20 for any "full" skill in the posting, else 10 per "partial" one.
   bonus?: { label: { en: string; zh?: string }; full?: string[]; partial?: string[] };
   // Extra title words that mark an entry or early-career role, as a regular expression.
+  fieldTitle?: string; // regular expression: titles that clearly belong to this career; others need 3+ known skills in the posting
   entryTitle?: string;
   // Search words for boards that are searched instead of listed in full (Workday, SmartRecruiters, Oracle).
   searchTerms?: string[];
