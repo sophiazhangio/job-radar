@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { readResume } from "./resume.ts";
 import { findSkills, useProfile, listProfiles, bonusLabel, PROFILES } from "./skills.ts";
 import { fetchAll, fetchOne, type Job } from "./sources.ts";
-import { score, titleAllowed, NON_US, US, type Config, type Result, type Resume } from "./score.ts";
+import { score, titleAllowed, whereFits, NON_US, US, type Config, type Result, type Resume } from "./score.ts";
 import { toHtml } from "./html.ts";
 import { loadTracked, makeLookup, statusLabel, FINISHED } from "./tracked.ts";
 import { L, setLang } from "./i18n.ts";
@@ -107,11 +107,21 @@ async function scan() {
   const list = only ? companies.filter((c: string[]) => c[0].toLowerCase().includes(only)) : companies;
   const errors: string[] = [];
   process.stderr.write(L(`正在抓 ${list.length} 家公司的职位…\n`, `Fetching ${list.length} job boards…\n`));
+  // Texts of postings opened from the new-grad list, kept while the list may still show them.
+  const textFile = resolve(ROOT, ".cache/postings.json");
+  let texts: Record<string, { day: string; job: Job }> = {};
+  try { texts = JSON.parse(await readFile(textFile, "utf8")); } catch { /* first run, or unreadable: start over */ }
+  const oldest = new Date(Date.now() - 45 * 86400000).toISOString().slice(0, 10);
+  for (const [k, v] of Object.entries(texts)) if (v.day < oldest) delete texts[k];
   const jobs: Job[] = await fetchAll(list, e => errors.push(e), {
+    cache: texts,
+    placeFirst: loc => !!whereFits({ location: loc, remote: /remote/i.test(loc) } as Job, cfg),
     searchTerms: profile.searchTerms ?? [],
     titleOk: t => flag("all") || !titleAllowed(t, cfg),
     placeOk: loc => flag("all") || flag("anywhere") || !NON_US.test(loc) || US.test(loc) || cfg.locations.cities.some(c => loc.toLowerCase().includes(c)),
   });
+  await mkdir(resolve(ROOT, ".cache"), { recursive: true });
+  await writeFile(textFile, JSON.stringify(texts));
   const all = jobs.map(j => score(j, resume, cfg, { keepAll: flag("anywhere"), loose: flag("loose") }));
   // Mark postings already in the online tracker; hide the ones you are done with (rejected, closed, skipped).
   const tracked = await loadTracked(ROOT, (cfg as any).tracker);

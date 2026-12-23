@@ -26,9 +26,10 @@ profiles/<name>/
 | `alternatives` | Skill names where "X, Y or Z" in a posting means any one is enough (used for programming languages). |
 | `gapPenalty` | Required skills that cost 10 points each when missing from the resume. |
 | `bonus` | Up to 20 fit points: 20 if the posting mentions any `full` skill, else 10 per `partial` skill. `label` names it in reports. |
+| `fieldTitle` | Regular expression for titles that clearly belong to this career. Other titles are kept only when the posting names 3 or more known skills. |
 | `entryTitle` | Extra title words, as a regular expression, that mark an entry or early-career role. |
 | `searchTerms` | Search words for Workday, SmartRecruiters and Oracle boards, which are searched instead of listed in full. |
-| `defaults` | Default search rules: `includeTitle` / `excludeTitle` (plain text found in the title), `includeTitleRe` / `excludeTitleRe` (regular expressions, useful for short words like `\\bit\\b`), `excludeText`, `maxYears`, `requireLevel` (drop postings that state no level or years), `maxTitleLevel` (1 drops "II" and up, 2 drops "III" and up). Any of these can be overridden in `config.local.json`. |
+| `defaults` | Default search rules: `includeTitle` / `excludeTitle` (plain text, matched from the start of a word: `recruit` also finds "recruiter"; end it with a space to match the whole word, so `intern ` skips "internal"), `includeTitleRe` / `excludeTitleRe` (regular expressions, useful for short words like `\\bit\\b`), `excludeText`, `maxYears`, `requireLevel` (drop postings that state no level or years), `maxTitleLevel` (1 drops "II" and up, 2 drops "III" and up). Any of these can be overridden in `config.local.json`. |
 
 ### companies.json
 
@@ -45,7 +46,7 @@ profiles/<name>/
 | `smartrecruiters` | company id | `jobs.smartrecruiters.com/Acme1` → `Acme1` |
 | `bamboohr` | subdomain | `acme.bamboohr.com/careers` → `acme` |
 | `oracle` | `host/site` | `abcd.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1` → `abcd.fa.us2/CX_1` |
-| `simplify` | categories, e.g. `Software,AI/ML/Data;days=30` | The [SimplifyJobs new-grad list](https://github.com/SimplifyJobs/New-Grad-Positions), a community list of entry-level postings from hundreds of companies, updated daily. Categories: Software, AI/ML/Data, Hardware, Product, Quant. `days` is how far back to look. |
+| `simplify` | categories, e.g. `Software,AI/ML/Data;days=30` | The [SimplifyJobs new-grad list](https://github.com/SimplifyJobs/New-Grad-Positions), a community list of entry-level postings from hundreds of companies, updated daily. Categories: Software, AI/ML/Data, Hardware, Product, Quant. `days` is how far back to look. `;list=owner/repo` reads another list in the same format, e.g. `;list=vanshb03/New-Grad-2027;days=30` (no categories there). |
 
 Find a company's board by opening a posting on its careers page and looking at the address.
 

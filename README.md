@@ -10,7 +10,7 @@ A local command-line tool that pulls job postings straight from employers' publi
 - **Output:** a filterable HTML report, a Markdown/JSON report, and a short list in the terminal.
 - **Tailored resumes:** `npm run tailor` builds a one-page resume for one posting from a bank of bullets you wrote, choosing the ones that match it best. No AI; it never writes new claims.
 - **Private:** everything runs on your computer. Your resume, settings and results never leave it.
-- **Cost:** free. Scanning and scoring use no AI or paid API (only the optional `new-profile` draft uses a local model); a full run (~100 company boards plus the SimplifyJobs list, ~11,500 postings) takes under a minute.
+- **Cost:** free. Scanning and scoring use no AI or paid API (only the optional `new-profile` draft uses a local model); a full run (~280 company boards plus two new-grad lists, ~22,000 postings) takes about a minute and a half.
 
 > Output is in English by default. Set `"lang": "zh"` in `config.local.json` (or pass `--lang zh`) for Chinese.
 
@@ -72,7 +72,7 @@ All of these live in `config.local.json`; `npm run setup` asks for the first two
 - **Where** (`"locations"`): `remoteUS` for remote jobs in the US, `cities` for text found in the location ("irvine", "santa monica"), and `states` for whole US states (`["CA", "WA"]` or `["California"]`; "Toronto, ON, CA" is not California). `label` names your list in reports.
 - **How recent** (`"maxAgeDays"`, default 30): postings first posted longer ago are hidden. Postings with no date are kept. The report's *Posted* filter narrows it further.
 - **Which employers**: the profile's `companies.json`. Saw a posting on LinkedIn that job-radar missed? Open it, follow the link to the company's own job page, and add that company: `npm run add-company -- software "<that link>"`. From then on all its postings are included. Supported boards are listed in [profiles/README.md](profiles/README.md).
-- **The SimplifyJobs list** (`software` profile): a community-kept list of new-grad postings from hundreds of companies, refreshed daily, which catches many jobs from companies not on your list. It is the `simplify` line in `companies.json`; delete that line to turn it off, or change `days=30` to look further back.
+- **The SimplifyJobs list** (`software` profile): a community-kept list of new-grad postings from hundreds of companies, refreshed daily, which catches many jobs from companies not on your list. It is the `simplify` line in `companies.json`; delete that line to turn it off, or change `days=30` to look further back. The `vanshb03` line is a second list in the same format (`;list=owner/repo`). Postings in places you want are opened first, and their text is kept in `.cache/postings.json`.
 
 ## How scoring works
 
@@ -91,7 +91,7 @@ Each posting gets two scores out of 100.
 - Profile bonus (20): for `software`, mentions of Claude Code, Codex or Cursor score full and LLMs or agents partly; for `it`, Microsoft 365, Windows Server, Azure and MSP work.
 - If you set a graduation month, a graduation window that seems to exclude you costs 40.
 
-**Total** = 60% resume + 40% fit, used for ranking. 70+ is *Strong*, 50+ *Good*.
+**Total** = 60% resume + 40% fit, used for ranking. 70+ is *Strong*, 50+ *Good*. A posting with no recognized required skills tops out at 59, and one with only one or two at 69: the resume score is a guess there, so it never ranks as Strong.
 
 **Keywords missing from your resume**: technical terms and phrases that appear in the posting's requirements but nowhere in your resume (e.g. "design systems", "cloudflare workers"), useful when tailoring a resume.
 

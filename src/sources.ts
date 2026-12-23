@@ -81,7 +81,11 @@ async function mapLimit<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): 
 // Options for boards that are searched rather than listed in full: search words, and a title
 // filter applied before fetching each posting's details (big employers list thousands of jobs).
 // placeOk skips postings whose listed location is clearly outside your search (checked before fetching details).
-export type FetchOpts = { searchTerms: string[]; titleOk: (title: string) => boolean; placeOk?: (location: string) => boolean };
+export type FetchOpts = { searchTerms: string[]; titleOk: (title: string) => boolean; placeOk?: (location: string) => boolean;
+  // Places you actually want (remote US, your cities); shared lists open these postings first.
+  placeFirst?: (location: string) => boolean;
+  // Posting text already read on earlier days, by link, so slow or rate-limited sites aren't asked again.
+  cache?: Record<string, { day: string; job: Job }> };
 const placeOk = (o: FetchOpts, loc: string | undefined) => !loc || !o.placeOk || o.placeOk(loc);
 
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
@@ -100,6 +104,9 @@ export function htmlToText(html: string): string {
     .replace(/\n\s*\n+/g, "\n")
     .trim();
 }
+// "de" -> "Germany": a bare code could be read as a US state (DE, CA, IN).
+const regions = new Intl.DisplayNames(["en"], { type: "region" });
+const countryName = (c: string | undefined) => (c && /^[a-z]{2}$/i.test(c) ? regions.of(c.toUpperCase()) : c);
 const day = (d: string | number | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : "");
 
 export function payFromText(text: string): string {
@@ -127,8 +134,9 @@ async function ashby(company: string, token: string): Promise<Job[]> {
     const text = j.descriptionPlain || htmlToText(j.descriptionHtml ?? "");
     return {
       id: `ab:${token}:${j.id}`, company, title: j.title, location: locs.join("; "),
-      // Ashby sets isRemote on some hybrid/on-site jobs, so workplaceType wins when present.
-      remote: j.workplaceType ? j.workplaceType === "Remote" : !!j.isRemote || /remote/i.test(locs.join(" ")),
+      // Ashby sets isRemote on some hybrid/on-site jobs, so workplaceType wins over it. A location that says
+      // "US - Remote" counts either way: a job can be hybrid in one city and remote elsewhere.
+      remote: /remote/i.test(locs.join(" ")) || (j.workplaceType ? j.workplaceType === "Remote" : !!j.isRemote),
       url: j.jobUrl, posted: day(j.publishedAt),
       pay: j.compensation?.compensationTierSummary || j.compensation?.scrapeableCompensationSalarySummary || payFromText(text), text,
     };
@@ -197,7 +205,7 @@ async function smartrecruiters(company: string, token: string, o: FetchOpts): Pr
       const sec = j.jobAd?.sections ?? {};
       const text = ["jobDescription", "qualifications", "additionalInformation"].map(k => sec[k] ? `${sec[k].title ?? ""}\n${htmlToText(sec[k].text ?? "")}` : "").filter(Boolean).join("\n");
       const l = j.location ?? p.location ?? {};
-      const loc = [l.city, l.region, l.country?.toUpperCase()].filter(Boolean).join(", ");
+      const loc = [l.city, l.region, countryName(l.country)].filter(Boolean).join(", ");
       return {
         id: `sr:${token}:${p.id}`, company, title: j.name ?? p.name, location: (l.remote ? "Remote; " : "") + loc,
         remote: !!l.remote, url: j.postingUrl ?? `https://jobs.smartrecruiters.com/${token}/${p.id}`,
@@ -292,15 +300,28 @@ async function oracle(company: string, token: string, o: FetchOpts): Promise<Job
 // The SimplifyJobs New-Grad-Positions list on GitHub: a community-kept list of entry-level postings from
 // hundreds of companies, updated daily. token = categories to keep, comma-separated (Software, AI/ML/Data,
 // Hardware, Product, Quant), plus optional ";days=N" for how far back to look (default 30).
+// ";list=owner/repo" reads another list kept in the same format (vanshb03/New-Grad-2027); it has no categories, so leave them out.
 // Each posting's text comes from its own job board when job-radar knows it, else from the page.
-const SIMPLIFY = "https://raw.githubusercontent.com/SimplifyJobs/New-Grad-Positions/dev/.github/scripts/listings.json";
+const listUrl = (repo: string) => `https://raw.githubusercontent.com/${repo}/dev/.github/scripts/listings.json`;
+const NEW_GRAD = "New grad role."; // these lists only have entry-level roles; plain words so it adds no "missing keyword"
+// Some lists link through their own short links; the real address is needed to recognize the board and spot repeats.
+async function realUrl(url: string): Promise<string> {
+  if (!/^https:\/\/go\.vansh\.nyc\//.test(url)) return url;
+  const release = await slot("go.vansh.nyc");
+  try {
+    const r = await fetch(url, { method: "HEAD", redirect: "manual", headers: UA, signal: AbortSignal.timeout(10000) });
+    const to = r.headers.get("location");
+    return to && /^https?:\/\//.test(to) ? to : url;
+  } catch { return url; } finally { release(); }
+}
 const SIMPLIFY_BUDGET_MS = 60_000;
 async function simplify(_company: string, token: string, o: FetchOpts): Promise<Job[]> {
   const [catPart, ...opts] = token.split(";");
   const cats = new Set(catPart.split(",").map(c => c.trim().toLowerCase()).filter(Boolean));
   const days = Number(opts.find(x => /^\s*days=/.test(x))?.split("=")[1]) || 30;
   const since = Date.now() / 1000 - days * 86400;
-  const list = (await getJson(SIMPLIFY)) as any[];
+  const repo = opts.find(x => /^\s*list=/.test(x))?.split("=")[1].trim() || "SimplifyJobs/New-Grad-Positions";
+  const list = (await getJson(listUrl(repo))) as any[];
   const picked = list.filter(x => x.active && x.is_visible !== false && x.url && (x.date_posted ?? 0) >= since
     && (!cats.size || cats.has(String(x.category ?? "").toLowerCase()))
     && o.titleOk(x.title ?? "") && placeOk(o, (x.locations ?? []).join("; ")));
@@ -312,22 +333,29 @@ async function simplify(_company: string, token: string, o: FetchOpts): Promise<
   // Opening each posting only adds its full text, so stop opening them after a minute (slow or rate-limiting
   // employer sites); the rest keep the list's own title, location and date.
   const deadline = Date.now() + SIMPLIFY_BUDGET_MS;
+  if (o.placeFirst) {
+    const first = new Set(picked.filter(x => o.placeFirst!((x.locations ?? []).join("; "))));
+    picked.sort((a, b) => Number(first.has(b)) - Number(first.has(a)));
+  }
   const jobs = await mapLimit(picked, 6, async x => {
+    x.url = await realUrl(x.url);
+    const link = canonicalUrl(x.url), saved = o.cache?.[link];
     const loc = (x.locations ?? []).join("; ");
-    let d: Job | null | undefined = null;
+    let d: Job | null | undefined = saved?.job ?? null;
     const left = deadline - Date.now();
-    if (left > 0) {
+    if (!saved && left > 0) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try { d = await Promise.race([postingAt(x.url, board), new Promise<null>(r => { timer = setTimeout(() => r(null), left); })]); }
       catch { d = null; /* closed or unreadable: keep the list's own details */ }
       finally { clearTimeout(timer); }
     }
+    // Ashby and Lever boards are read whole, once, so only single postings are worth keeping.
+    if (d && !saved && o.cache && !/^(ab|lv):/.test(d.id)) o.cache[link] = { day: day(Date.now()), job: d };
     if (d === undefined) return null; // the board no longer lists it: closed
-    const note = "New grad role."; // the list only has entry-level roles; plain words so it adds no "missing keyword"
     return {
       id: d?.id ?? `simplify:${x.id}`, company: x.company_name ?? d?.company ?? "", title: d?.title || x.title,
       location: d?.location || loc, remote: d?.remote || /remote/i.test(loc), url: x.url,
-      posted: d?.posted || day(x.date_posted * 1000), pay: d?.pay ?? "", text: `${d?.text ?? x.title}\n\n${note}`,
+      posted: d?.posted || day(x.date_posted * 1000), pay: d?.pay ?? "", text: `${d?.text ?? x.title}\n\n${NEW_GRAD}`,
     } as Job;
   });
   return jobs.filter((j): j is Job => !!j);
@@ -340,6 +368,7 @@ async function postingAt(url: string, board: (key: string, load: () => Promise<J
   if (m) { const [, b, id] = m; return (await board(`ashby:${b}`, () => ashby(b, b))).find(j => j.id.endsWith(id)); }
   m = url.match(/jobs\.lever\.co\/([^/?#]+)\/([0-9a-f-]{36})/);
   if (m) { const [, b, id] = m; return (await board(`lever:${b}`, () => lever(b, b))).find(j => j.id.endsWith(id)); }
+  if (/greenhouse\.io\/[\w-]+\/jobs\/\d+/.test(url)) return fetchOne(url);
   const known = await readKnown(url);
   if (known !== null) return known;
   const j = await fetchPage(url);
@@ -399,14 +428,24 @@ export async function fetchAll(list: [string, string, string][], onError: (msg: 
   await Promise.all(Array.from({ length: 8 }, worker));
   // Postings whose details failed are dropped quietly, so name any host that blocked us.
   for (const msg of blocked.values()) onError(msg);
-  // The same posting can come from a company's board and from a shared list; keep the first.
-  const seen = new Set<string>();
-  // The same posting can come from a company's board and from the new-grad list: match by id and by link.
-  return out.filter(j => {
-    const keys = [j.id, j.url && canonicalUrl(j.url)].filter(Boolean) as string[];
-    if (keys.some(k => seen.has(k))) return false;
-    keys.forEach(k => seen.add(k)); return true;
-  });
+  return dedupe(out);
+}
+
+// The same posting can come from a company's board and from the new-grad lists: match by id, link and Greenhouse number.
+// The board's own copy wins, but keeps the lists' word that the role is for new grads.
+export function dedupe(jobs: Job[]): Job[] {
+  const listed = (j: Job) => j.text.endsWith(NEW_GRAD);
+  const seen = new Map<string, Job>();
+  const kept: Job[] = [];
+  for (const j of [...jobs.filter(j => !listed(j)), ...jobs.filter(listed)]) {
+    const gh = j.url.match(/greenhouse\.io\/[\w-]+\/jobs\/(\d+)/)?.[1] ?? j.url.match(/[?&]gh_jid=(\d+)/)?.[1];
+    const keys = [j.id, j.url && canonicalUrl(j.url), gh && `greenhouse:${gh}`].filter(Boolean) as string[];
+    const same = keys.map(k => seen.get(k)).find(Boolean);
+    if (same) { if (listed(j) && !listed(same)) same.text += `\n\n${NEW_GRAD}`; }
+    else kept.push(j);
+    for (const k of keys) if (!seen.has(k)) seen.set(k, same ?? j);
+  }
+  return kept;
 }
 
 // Fetch one posting from a URL. Uses the ATS API when the URL is a known board, else strips the page HTML.

@@ -100,7 +100,7 @@ tailor 只从你写的内容里挑选、排序、选写法，不会加你没有�
 - **地点**（`"locations"`）：`remoteUS` 是美国远程，`cities` 是地点里出现的城市名（"irvine"、"santa monica"），`states` 是整个州（`["CA", "WA"]` 或 `["California"]`；"Toronto, ON, CA" 不算加州）。`label` 是报告里这组地点的名字。
 - **多新的职位**（`"maxAgeDays"`，默认 30）：第一次发布超过这么多天的职位不显示；没写日期的保留。网页报告里的「发布时间」筛选可以再缩小。
 - **哪些公司**：profile 的 `companies.json`。在 LinkedIn 上看到 job-radar 没抓到的职位？点进去找到公司自己的招聘页链接，然后 `npm run add-company -- software "<那个链接>"`，以后这家公司的职位都会抓。支持哪些招聘系统见 [profiles/README.md](profiles/README.md)。
-- **SimplifyJobs 列表**（`software` profile）：社区维护、每天更新的应届生职位列表，覆盖几百家公司，能补上你名单之外的很多新职位。就是 `companies.json` 里 `simplify` 那一行，删掉就不用；把 `days=30` 改大可以往前多看几天。
+- **SimplifyJobs 列表**（`software` profile）：社区维护、每天更新的应届生职位列表，覆盖几百家公司，能补上你名单之外的很多新职位。就是 `companies.json` 里 `simplify` 那一行，删掉就不用；把 `days=30` 改大可以往前多看几天。另一行 `vanshb03` 是同样格式的另一份列表（`;list=所有者/仓库`）。读过的职位正文缓存在 `.cache/postings.json`，先读你要的地点。
 
 ## 打分怎么算
 
@@ -119,7 +119,7 @@ tailor 只从你写的内容里挑选、排序、选写法，不会加你没有�
 - profile 加分 20：`software` 看 Claude Code / Codex / Cursor（满分）和 LLM、agent（一部分）；`it` 看 Microsoft 365、Windows Server、Azure 和 MSP 经验。
 - 填了毕业时间时，毕业时间窗口看起来不包含你，-40。
 
-**总分** = 60% 简历分 + 40% 条件分，用来排序。70 以上 Strong，50 以上 Good。
+**总分** = 60% 简历分 + 40% 条件分，用来排序。70 以上 Strong，50 以上 Good。要求里认不出技能的最高 59 分，只认出一两个的最高 69 分，因为简历分只是估计，不会排成 Strong。
 
 **简历里没有的词**：职位要求里出现、但你简历里一次都没出现的技术词和短语（比如 "design systems"、"cloudflare workers"）。很多公司先用招聘系统按关键词筛简历，可以把这些词交给改简历时参考。
 
