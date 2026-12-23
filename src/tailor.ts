@@ -14,7 +14,7 @@ import { CORE, findSkills } from "./skills.ts";
 
 // ---- Bank format ----
 
-export type Bullet = string | { text: string; alt?: string[]; tags?: string[]; pin?: boolean };
+export type Bullet = string | { text: string; alt?: string[]; tags?: string[]; pin?: boolean; topic?: string }; // topic: at most one bullet per topic is used
 export type Entry = {
   title: string;
   link?: { text: string; url: string }; // shown after the title, e.g. a live demo
@@ -47,7 +47,7 @@ export type Bank = {
 
 export type Want = { required: string[]; nice: string[]; keywords: string[]; title: string };
 
-type Scored = { text: string; score: number; pin: boolean; order: number };
+type Scored = { text: string; score: number; pin: boolean; order: number; topic?: string };
 
 const lower = (s: string) => s.toLowerCase();
 const plain = (s: string) => s.replace(/\*\*/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
@@ -63,14 +63,14 @@ export function textScore(text: string, tags: string[] = [], want: Want): number
   return s;
 }
 
-function bestVariant(b: Bullet, want: Want): { text: string; score: number; pin: boolean } {
+function bestVariant(b: Bullet, want: Want): { text: string; score: number; pin: boolean; topic?: string } {
   if (typeof b === "string") return { text: b, score: textScore(b, [], want), pin: false };
   let best = { text: b.text, score: textScore(b.text, b.tags, want) };
   for (const a of b.alt ?? []) {
     const s = textScore(a, b.tags, want);
     if (s > best.score) best = { text: a, score: s };
   }
-  return { ...best, pin: !!b.pin };
+  return { ...best, pin: !!b.pin, topic: b.topic };
 }
 
 // Pick the headline closest to the posting title (shared words, fewer extra words).
@@ -102,6 +102,7 @@ export function choose(bank: Bank, want: Want): Chosen {
   }, null)?.text ?? "";
 
   const wanted = new Set([...want.required, ...want.nice]);
+  const used = new Set<string>(); // topics already on the page
   const sections = bank.sections.map(sec => {
     if (sec.skills) {
       // matched skills move to the front of each line; lines keep their order
@@ -116,7 +117,12 @@ export function choose(bank: Bank, want: Want): Chosen {
       const max = entry.max ?? all.length;
       const pinned = all.filter(b => b.pin);
       const rest = all.filter(b => !b.pin).sort((a, b) => b.score - a.score || a.order - b.order);
-      const kept = [...pinned, ...rest.slice(0, Math.max(0, max - pinned.length))];
+      // one bullet per topic: pinned first, then the best match; an entry never ends up empty
+      const seen = new Set(used);
+      const fresh = [...pinned, ...rest].filter(b => !b.topic || (!seen.has(b.topic) && !!seen.add(b.topic)));
+      const pool = fresh.length ? fresh : [...pinned, ...rest].slice(0, 1);
+      const kept = pool.slice(0, Math.max(max, pool.filter(b => b.pin).length));
+      if (sec.pick === undefined) for (const b of kept) if (b.topic) used.add(b.topic);
       // strongest first; pinned bullets keep their place at the top
       kept.sort((a, b) => Number(b.pin) - Number(a.pin) || b.score - a.score || a.order - b.order);
       const score = textScore([entry.title, entry.intro ?? ""].join(" "), entry.tags, want) + kept.reduce((s, b) => s + b.score, 0);
@@ -128,6 +134,7 @@ export function choose(bank: Bank, want: Want): Chosen {
       const keep = new Set([...always, ...others.slice(0, Math.max(0, sec.pick - always.length))]);
       entries = entries.filter(e => keep.has(e)).sort((a, b) => Number(!!b.entry.always) - Number(!!a.entry.always) || b.score - a.score);
     }
+    for (const e of entries) for (const b of e.bullets) if (b.topic) used.add(b.topic);
     return { heading: sec.heading, entries };
   });
   return { name: bank.name, title: pickTitle(bank.title, want.title), contact: bank.contact, summary, accent: bank.accent, sections };

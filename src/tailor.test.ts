@@ -46,6 +46,16 @@ test("uses the alternate wording that matches better", () => {
   assert.equal(c.sections[0].entries[0].bullets[0].text, "Made React pages faster with CSS fixes.");
 });
 
+test("uses one bullet per topic, the best match, also across sections", () => {
+  const vote = (text: string) => ({ text, topic: "voting" });
+  const c = choose({ ...bank, sections: [
+    { heading: "Experience", entries: [{ title: "E", bullets: [vote("Stored votes in a queue."), vote("Built the React and CSS vote control."), { text: "Cached pages.", topic: "caching" }] }] },
+    { heading: "Projects", pick: 1, entries: [{ title: "P", bullets: [vote("React CSS voting again."), "Tested the rules."] }] },
+  ] }, frontend);
+  assert.deepEqual(c.sections[0].entries[0].bullets.map(b => b.text), ["Built the React and CSS vote control.", "Cached pages."]);
+  assert.deepEqual(c.sections[1].entries[0].bullets.map(b => b.text), ["Tested the rules."]);
+});
+
 test("picks the matching summary, title and project", () => {
   const c = choose(bank, frontend);
   assert.equal(c.summary, "Frontend person: React and CSS.");
