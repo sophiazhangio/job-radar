@@ -3,7 +3,7 @@
 // job-radar; the resume version is yours to pick (or pass --resume).
 
 import { canonicalUrl, type Job } from "./sources.ts";
-import { loadSheet } from "./tracked.ts";
+import { loadSheet, urlKey } from "./tracked.ts";
 import type { Result } from "./score.ts";
 import { L } from "./i18n.ts";
 
@@ -50,7 +50,7 @@ export async function applied(ctx: Ctx) {
   if (link && cfg.tracker) {
     try {
       const { jobs } = await loadSheet(cfg.tracker, ctx.root);
-      const same = jobs.find(t => t.url && canonicalUrl(t.url) === canonicalUrl(link));
+      const same = jobs.find(t => t.url && urlKey(t.url) === urlKey(link));
       if (same) link = same.url;
     } catch { /* sheet not readable: the sheet's own exact-link check still applies */ }
   }

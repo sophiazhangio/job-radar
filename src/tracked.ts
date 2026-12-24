@@ -5,7 +5,7 @@ import { readFile, readdir, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Job } from "./sources.ts";
+import { canonicalUrl, type Job } from "./sources.ts";
 import { L } from "./i18n.ts";
 
 export type Tracked = { company: string; role: string; url: string; status: string; applied: string; followUp: string };
@@ -112,13 +112,25 @@ export function urlKey(url: string): string {
   if (gh) return "gh:" + gh[1];
   const uuid = url.match(/(?:ashbyhq|lever)\.co[m]?\/[^/]+\/([0-9a-f-]{36})/i);
   if (uuid) return "id:" + uuid[1].toLowerCase();
-  return url.toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/[?#].*$/, "").replace(/\/$/, "");
+  const workable = url.match(/apply\.workable\.com\/(?:[^/]+\/)?j\/([0-9A-F]{10})(?![0-9A-F])/i);
+  if (workable) return "wk:" + workable[1].toLowerCase();
+  const link = canonicalUrl(url).toLowerCase().replace(/^https?:\/\/(www\.)?/, "");
+  // With a job number in the path the rest of the link is noise; without one (…/careers?id=12) it may be what names the posting.
+  const path = link.replace(/\?.*$/, "");
+  return /\d{4}/.test(path.replace(/^[^/]*/, "")) ? path : link;
 }
 
-const norm = (s: string) => s.toLowerCase().replace(/\(.*?\)/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const noParens = (s: string) => s.replace(/\(.*?\)/g, "");
 
+// Match by link first, then by company and title. "(New Grad)" can be the only difference between two postings,
+// so parentheses are ignored only for rows without a link, where the title was typed by hand.
 export function makeLookup(list: Tracked[]): (job: Job) => Tracked | undefined {
-  const byUrl = new Map(list.filter(t => t.url).map(t => [urlKey(t.url), t]));
-  const byName = new Map(list.map(t => [norm(t.company) + "|" + norm(t.role), t]));
-  return job => byUrl.get(urlKey(job.url)) ?? byName.get(norm(job.company) + "|" + norm(job.title));
+  // A posting entered twice: the row applied to last wins.
+  const rows = [...list].sort((a, b) => a.applied.localeCompare(b.applied));
+  const byUrl = new Map(rows.filter(t => t.url).map(t => [urlKey(t.url), t]));
+  const byName = new Map(rows.map(t => [norm(t.company) + "|" + norm(t.role), t]));
+  const byLooseName = new Map(rows.filter(t => !t.url).map(t => [norm(t.company) + "|" + norm(noParens(t.role)), t]));
+  return job => byUrl.get(urlKey(job.url)) ?? byName.get(norm(job.company) + "|" + norm(job.title))
+    ?? byLooseName.get(norm(job.company) + "|" + norm(noParens(job.title)));
 }
